@@ -1033,7 +1033,22 @@ async function loadSeasonSchedule(){
       const isCurrent = row.week_number === currentSeason.current_week;
 
       let resultHtml;
-      if (!match){
+      if (!match && row.is_forfeit){
+        // A forfeit (a team couldn't field 8 Zappies) never creates a
+        // voltball_matches row -- the bot records it on the schedule row
+        // itself instead (is_forfeit + forfeit_winner_team_id, written in
+        // _resolve_one_pairing). Checked BEFORE the kickoff-time branch
+        // below, which used to be the only thing a forfeited pairing
+        // could fall into -- so it kept showing "Sun 3:00 PM" forever.
+        // No spoiler gate needed: forfeits have no broadcast, and the
+        // bot applies them to standings immediately.
+        if (!row.forfeit_winner_team_id){
+          resultHtml = `<span class="result tbd">Double forfeit</span>`;
+        } else {
+          const wonFF = row.forfeit_winner_team_id === currentTeam.id;
+          resultHtml = `<span class="result ${wonFF ? 'win' : 'loss'}">${wonFF ? 'W' : 'L'} · Forfeit</span>`;
+        }
+      } else if (!match){
         // scheduled_kickoff_at is set as soon as the week opens (see
         // _open_season_week in voltball_cog.py), which can be days
         // before this pairing actually airs -- show the real local
@@ -1048,8 +1063,15 @@ async function loadSeasonSchedule(){
       } else if (!match.recap_posted_at){
         resultHtml = `<span class="result live">🔴 LIVE</span>`;
       } else {
-        const myScore = row.team_a_id === match.team_a_id ? match.team_a_score : match.team_b_score;
-        const oppScore = row.team_a_id === match.team_a_id ? match.team_b_score : match.team_a_score;
+        // Keyed off which side of the MATCH is the viewer's own team, not
+        // off the schedule row's team_a -- the old check compared the
+        // schedule row's team_a_id to the match's team_a_id, which just
+        // asks "do these two rows agree on orientation" (always yes) and
+        // so always returned team_a's score, putting the OPPONENT's score
+        // first for anyone who was team_b on the schedule.
+        const iAmMatchTeamA = match.team_a_id === currentTeam.id;
+        const myScore = iAmMatchTeamA ? match.team_a_score : match.team_b_score;
+        const oppScore = iAmMatchTeamA ? match.team_b_score : match.team_a_score;
         const won = match.winner_team_id === currentTeam.id;
         resultHtml = `<span class="result ${won ? 'win' : 'loss'}">${won ? 'W' : 'L'} ${Math.round(myScore)}\u2013${Math.round(oppScore)}</span>`;
       }
