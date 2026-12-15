@@ -44,6 +44,15 @@
 // own Algodv2 client shape suggestedParams instead of hand-building
 // it) — both were genuine bugs, not rekey-specific, caught via a
 // live on-page debug harness in lineup.html.
+//
+// ── 8-ZAPPY CHECK (season 2) ──
+// Nobody can join without being able to field a full team. The wallet
+// must hold at least MIN_ROSTER_ZAPPIES roster-eligible Zappies (main
+// collection only, not Heroes/collabs) at registration time. lineup.html
+// checks this too, but only this check can't be skipped. If a coach
+// drops below 8 later, the bot fills the empty spots with random
+// Zappies and the 18% no-lineup penalty (see fill_in_players in
+// voltball_lineup_service.py), so this is the only hard gate.
 
 import { withSupabase } from 'npm:@supabase/server@^1'
 import algosdk from 'npm:algosdk@^3.5.2'
@@ -77,6 +86,10 @@ const ALGOD_URL = 'https://mainnet-api.algonode.cloud'
 const ALGOD_URL_FALLBACK = 'https://mainnet-api.4160.nodely.io'
 const FRESHNESS_WINDOW_SECONDS = 120
 const MAX_TEAM_NAME_LENGTH = 100
+const MIN_ROSTER_ZAPPIES = 8
+// Fallback list of collection asset_ids if this season has no stat
+// allocation rows yet -- the same file lineup.html uses.
+const ZAPPY_STATS_URL = 'https://voltball.xyz/zappy_stats.json'
 
 interface HeldHeroAsset {
   asset_id: number
@@ -93,7 +106,12 @@ interface RegisterTeamPayload {
   timestamp: number
 }
 
-async function fetchHeldHeroAssets(address: string): Promise<HeldHeroAsset[]> {
+interface HeldAssets {
+  heroes: HeldHeroAsset[]
+  assetIds: number[] // every asset this wallet holds (amount > 0)
+}
+
+async function fetchHeldHeroAssets(address: string): Promise<HeldAssets> {
   // Paginates via next-token, mirroring algorand_lookup.py's
   // verify_wallet_owns_zappy -- fixes a real bug where a wallet
   // holding enough other assets could push a held Hero past the first
@@ -104,6 +122,7 @@ async function fetchHeldHeroAssets(address: string): Promise<HeldHeroAsset[]> {
   for (const base of bases) {
     try {
       const held: HeldHeroAsset[] = []
+      const assetIds: number[] = []
       let nextToken: string | undefined
       while (true) {
         const url = new URL(`${base}/v2/accounts/${address}/assets`)
@@ -115,18 +134,52 @@ async function fetchHeldHeroAssets(address: string): Promise<HeldHeroAsset[]> {
         for (const asset of data.assets ?? []) {
           if ((asset.amount ?? 0) <= 0) continue
           const id = asset['asset-id']
+          assetIds.push(id)
           if (HERO_ASSET_IDS[id]) held.push({ asset_id: id, hero_type: HERO_ASSET_IDS[id], is_collab: false })
           else if (COLLAB_ASSET_IDS[id]) held.push({ asset_id: id, hero_type: COLLAB_ASSET_IDS[id], is_collab: true })
         }
         nextToken = data['next-token']
         if (!nextToken) break
       }
-      return held
+      return { heroes: held, assetIds }
     } catch (e) {
       lastError = e
     }
   }
   throw lastError ?? new Error('Both indexers failed')
+}
+
+// How many of these held assets are roster-eligible Zappies. Uses this
+// season's stat allocation (voltball_season_zappy_stats has one row per
+// collection Zappy) when it exists, otherwise the site's zappy_stats.json.
+// Throws if neither can be read, so the caller fails closed.
+async function countRosterZappies(ctx: any, seasonId: string, assetIds: number[]): Promise<number> {
+  if (assetIds.length === 0) return 0
+
+  const { count: allocated, error: countError } = await ctx.supabaseAdmin
+    .from('voltball_season_zappy_stats')
+    .select('asset_id', { count: 'exact', head: true })
+    .eq('season_id', seasonId)
+
+  if (!countError && (allocated ?? 0) > 0) {
+    let found = 0
+    const CHUNK = 200 // keep each .in() filter short enough for a URL
+    for (let i = 0; i < assetIds.length; i += CHUNK) {
+      const { data, error } = await ctx.supabaseAdmin
+        .from('voltball_season_zappy_stats')
+        .select('asset_id')
+        .eq('season_id', seasonId)
+        .in('asset_id', assetIds.slice(i, i + CHUNK))
+      if (error) throw error
+      found += data?.length ?? 0
+    }
+    return found
+  }
+
+  const res = await fetch(ZAPPY_STATS_URL)
+  if (!res.ok) throw new Error(`zappy_stats.json returned ${res.status}`)
+  const stats = await res.json()
+  return assetIds.filter((id) => stats[String(id)]).length
 }
 
 // Reject anything that isn't a harmless 0-amount self-payment BEFORE
@@ -277,11 +330,28 @@ export default {
     }
 
     let held: HeldHeroAsset[]
+    let heldAssetIds: number[]
     try {
-      held = await fetchHeldHeroAssets(address)
+      const assets = await fetchHeldHeroAssets(address)
+      held = assets.heroes
+      heldAssetIds = assets.assetIds
     } catch (e) {
       console.error('Indexer lookup failed:', e)
       return Response.json({ error: 'Could not verify wallet holdings right now — try again shortly.' }, { status: 502 })
+    }
+
+    let zappyCount: number
+    try {
+      zappyCount = await countRosterZappies(ctx, season.id, heldAssetIds)
+    } catch (e) {
+      console.error('Roster Zappy count failed:', e)
+      return Response.json({ error: 'Could not check how many Zappies this wallet holds right now — try again shortly.' }, { status: 502 })
+    }
+    if (zappyCount < MIN_ROSTER_ZAPPIES) {
+      return Response.json({
+        error: `A team needs ${MIN_ROSTER_ZAPPIES} Zappies to join — this wallet holds ${zappyCount}.`,
+        held_zappies: zappyCount,
+      }, { status: 403 })
     }
 
     if (held.length === 0) {
