@@ -400,6 +400,7 @@
     </button>
   </div>
 </nav>
+<script src="conditions.js"></script>
 <script>
   function toggleMobileNav(){
     const links = document.getElementById('nav-links');
@@ -1478,6 +1479,23 @@ async function loadMyTeamAndRoster(){
     banner.style.cssText = 'background:var(--panel); border:1px solid var(--qb); border-radius:8px; padding:12px 16px; margin-bottom:24px; font-size:12px; color:var(--text-dim);';
     banner.innerHTML = `<b style="color:var(--qb);">Hold on</b> — last week's games are still airing. You can browse and build a lineup below, but it can't be locked in (and injury reports aren't shown yet) until every match finishes.`;
     document.getElementById('app').prepend(banner);
+  }
+
+  // This week's match-day condition (conditions.js -- same pick as the
+  // bot, from season id + week). Shown so coaches can set a formation
+  // and Tempo that suit it before locking in.
+  if (!seasonNotStarted && window.VoltballConditions){
+    try {
+      const cond = await window.VoltballConditions.conditionForWeek(currentSeason.id, currentSeason.current_week);
+      const banner = document.createElement('div');
+      banner.id = 'condition-banner';
+      banner.style.cssText = 'background:var(--panel); border:1px solid var(--qb); border-radius:8px; padding:12px 16px; margin-bottom:24px; font-size:12px; color:var(--text-dim);';
+      const tip = cond.key === window.VoltballConditions.CLEAR ? '' : ` ${cond.tip}`;
+      banner.innerHTML = `<b style="color:var(--qb);">${cond.emoji} Week ${currentSeason.current_week} conditions: ${cond.name}</b> — ${cond.summary}${tip} <a href="guide.html#conditions" style="color:var(--qb);">How conditions work</a>`;
+      document.getElementById('app').prepend(banner);
+    } catch (err) {
+      console.error('match-day condition', err);
+    }
   }
 
   statusLine(`Loading your held Zappies…`);
