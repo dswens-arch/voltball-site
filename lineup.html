@@ -424,6 +424,7 @@
   <div id="no-team-panel" style="display:none; text-align:center; padding:60px 20px;">
     <h1 class="display" style="font-size:24px; margin-bottom:8px;">No team yet</h1>
     <p style="color:var(--text-dim); margin-bottom:24px;">This wallet doesn't have a team registered for this season.</p>
+    <div id="register-short-msg" style="display:none; max-width:440px; margin:0 auto 24px; padding:14px 18px; background:var(--panel); border:1px solid var(--qb); border-radius:8px; color:var(--text-dim); font-size:13px;"></div>
     <div id="name-step">
       <input id="new-team-name" placeholder="Team name" style="max-width:280px; margin:0 auto 12px; display:block; padding:12px; background:var(--panel); border:1px solid var(--line); border-radius:8px; color:var(--text); text-align:center;">
       <button class="wallet-btn" onclick="registerTeam()" id="register-btn">Register Team</button>
@@ -433,6 +434,11 @@
       <div id="hero-pick-grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:12px; margin-bottom:20px;"></div>
       <button class="nav-link" style="background:none; border:none; cursor:pointer; font-size:13px;" onclick="cancelHeroPick()">&larr; Back</button>
     </div>
+  </div>
+
+  <div id="short-roster-panel" style="display:none; text-align:center; padding:60px 20px;">
+    <h1 class="display" style="font-size:24px; margin-bottom:8px;" id="short-roster-title">Not enough Zappies</h1>
+    <p style="color:var(--text-dim); max-width:480px; margin:0 auto;" id="short-roster-msg"></p>
   </div>
 
   <div id="app">
@@ -1105,6 +1111,10 @@ async function getMyTeam(){
 window.registerTeam = async function(heroAssetId = null){
   const teamName = document.getElementById('new-team-name').value.trim();
   if (!teamName){ toast("Enter a team name first.", true); return; }
+  if (heldZappies.length < ROSTER_SIZE){
+    toast(`A team needs ${ROSTER_SIZE} Zappies to join — this wallet holds ${heldZappies.length}.`, true);
+    return;
+  }
   const guildId = GUILD_ID;
   const timestamp = Math.floor(Date.now() / 1000);
   // Key order must stay byte-for-byte in sync with canonicalMessage()
@@ -1401,8 +1411,32 @@ async function loadMyTeamAndRoster(){
   }
 
   if (!currentTeam){
-
+    // Nobody can join without being able to field a full team, so
+    // check holdings BEFORE offering Register. register-team should
+    // also enforce this server-side; this is the friendly first line.
+    statusLine("Checking your Zappies…");
+    let heldForSignup = null;
+    try {
+      heldForSignup = await fetchHeldZappies(accountAddress);
+      heldZappies = heldForSignup;
+    } catch (err) {
+      console.error(err);
+    }
     statusLine("");
+    const shortMsg = document.getElementById('register-short-msg');
+    const nameStep = document.getElementById('name-step');
+    if (heldForSignup === null){
+      shortMsg.innerHTML = `Couldn't check your wallet's Zappies right now, so registration is paused. Refresh the page to try again.`;
+      shortMsg.style.display = 'block';
+      nameStep.style.display = 'none';
+    } else if (heldForSignup.length < ROSTER_SIZE){
+      shortMsg.innerHTML = `A team needs <b style="color:var(--text);">${ROSTER_SIZE} Zappies</b> to join. This wallet holds <b style="color:var(--text);">${heldForSignup.length}</b>. Pick up ${ROSTER_SIZE - heldForSignup.length} more, then come back to register.`;
+      shortMsg.style.display = 'block';
+      nameStep.style.display = 'none';
+    } else {
+      shortMsg.style.display = 'none';
+      nameStep.style.display = '';
+    }
     document.getElementById('no-team-panel').style.display = 'block';
     return;
   }
@@ -1459,9 +1493,21 @@ async function loadMyTeamAndRoster(){
 
   statusLine("");
   if (heldZappies.length < ROSTER_SIZE){
-    toast(`You hold ${heldZappies.length} roster-eligible Zappies — need at least ${ROSTER_SIZE} to set a lineup.`, true);
+    // The coach keeps their team. Their games still play: the bot
+    // fills the empty spots with random Zappies and applies the 18%
+    // no-game-plan penalty (see build_fallback_team / fill_in_players
+    // in the bot). They just can't lock in a lineup until they're
+    // back to 8, since submit-lineup checks every Zappy is held.
+    const missing = ROSTER_SIZE - heldZappies.length;
+    document.getElementById('short-roster-title').textContent = `${currentTeam.team_name} is ${missing} Zappy${missing === 1 ? '' : 's'} short`;
+    document.getElementById('short-roster-msg').innerHTML =
+      `This wallet holds <b style="color:var(--text);">${heldZappies.length}</b> of the ${ROSTER_SIZE} Zappies a lineup needs. ` +
+      `Your team still plays: until you're back to ${ROSTER_SIZE}, the empty spots get random fill-ins and your team plays with the 18% no-game-plan penalty. ` +
+      `Pick up ${missing} more to set your own lineup again.`;
+    document.getElementById('short-roster-panel').style.display = 'block';
     return;
   }
+  document.getElementById('short-roster-panel').style.display = 'none';
 
   await checkInjuries();
 
