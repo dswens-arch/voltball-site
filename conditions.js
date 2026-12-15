@@ -13,7 +13,7 @@
     clear:        { name: 'Clear Skies',       emoji: '☀️', weight: 30,
                     summary: 'Perfect conditions. Nothing changes this week.',
                     tip: 'Play your usual game.' },
-    rain:         { name: 'Rain-Soaked Pitch', emoji: '🌧️', weight: 14,
+    rain:         { name: 'Rain-Soaked Field', emoji: '🌧️', weight: 14,
                     summary: 'Guards +5%, Surge Backs -3%.',
                     tip: 'Defense-heavy lineups get the edge.' },
     fast_turf:    { name: 'Fast Turf',         emoji: '💨', weight: 14,
