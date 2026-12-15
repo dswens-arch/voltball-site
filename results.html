@@ -138,6 +138,11 @@
     text-transform:uppercase; color:var(--striker); background:rgba(232,255,60,0.12);
     padding:2px 10px; border-radius:20px; display:inline-block; margin-top:6px;
   }
+  .condition-badge{
+    font-family:'Chakra Petch',sans-serif; font-weight:600; font-size:10px; letter-spacing:0.06em;
+    text-transform:uppercase; color:var(--text-dim); background:rgba(255,255,255,0.06);
+    padding:2px 10px; border-radius:20px; display:inline-block; margin-top:6px; margin-left:4px;
+  }
   .still-airing-badge{
     font-family:'Chakra Petch',sans-serif; font-weight:700; font-size:11px; letter-spacing:0.05em;
     text-transform:uppercase; color:var(--alert); background:rgba(255,61,110,0.12);
@@ -432,6 +437,7 @@
     </button>
   </div>
 </nav>
+<script src="conditions.js"></script>
 <script>
   function toggleMobileNav(){
     const links = document.getElementById('nav-links');
@@ -561,7 +567,17 @@ const QUARTER_LABEL = ["Q1","Q2","Q3","Q4"];
 // exactly, so the site shows the same events Discord would call out —
 // just uncapped, since a webpage has no reason to truncate at 10 the
 // way a Discord embed does.
-const HIGHLIGHT_MARKERS = ["⚡","❄️","🎭","📈","🛑","🥊","🦸","📋","🤕","🐊","TIE"];
+const HIGHLIGHT_MARKERS = ["⚡","❄️","🎭","📈","🛑","🥊","🦸","📋","🤕","🐊","TIE","MATCH-DAY CONDITION"];
+
+// Match-day condition badge (conditions.js). The bot stores the week's
+// condition key in recap.condition; matches from before conditions
+// existed have none, and Clear Skies changes nothing, so neither shows.
+function conditionBadge(match){
+  const key = match && match.recap && match.recap.condition;
+  if (!key || !window.VoltballConditions || key === window.VoltballConditions.CLEAR) return '';
+  const c = window.VoltballConditions.conditionFromKey(key);
+  return `<div class="condition-badge" title="${c.summary}">${c.emoji} ${c.name}</div>`;
+}
 
 const HERO_IMAGE = {
   Bear:      "https://ipfs-pera.algonode.dev/ipfs/bafkreidtl5ha7is6ze5lfgs6fpfagzvtpkjsx3327urgvge463c2kmimem?optimizer=image&width=200&quality=70",
@@ -724,7 +740,7 @@ function renderMatchRecap(match, stats){
         </div>
         <div style="text-align:center;">
           <div class="still-airing-badge">🔴 LIVE — SCORE HIDDEN</div>
-          ${match.is_playoff ? `<div class="playoff-badge">Playoff</div>` : ''}
+          ${match.is_playoff ? `<div class="playoff-badge">Playoff</div>` : ''}${conditionBadge(match)}
         </div>
         <div class="recap-team reverse">
           <img src="${teamImg(teamB)}" onerror="this.onerror=null; this.src='${avatarFor(match.team_b_id)}';" alt="">
@@ -760,7 +776,7 @@ function renderMatchRecap(match, stats){
       </div>
       <div style="text-align:center;">
         <div><span class="recap-score ${aWon ? 'winner' : ''}">${Math.round(match.team_a_score)}</span> <span class="recap-vs">–</span> <span class="recap-score ${bWon ? 'winner' : ''}">${Math.round(match.team_b_score)}</span></div>
-        ${match.is_playoff ? `<div class="playoff-badge">Playoff</div>` : ''}
+        ${match.is_playoff ? `<div class="playoff-badge">Playoff</div>` : ''}${conditionBadge(match)}
       </div>
       <div class="recap-team reverse">
         <img src="${teamImg(teamB)}" onerror="this.onerror=null; this.src='${avatarFor(match.team_b_id)}';" alt="">
