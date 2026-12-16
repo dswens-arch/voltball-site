@@ -458,11 +458,14 @@ async function init(){
       diff: Math.round(((s.points_for ?? 0) - (s.points_against ?? 0)) * 10) / 10,
     }));
 
-    // Rank: wins desc, then point differential desc, then points_for desc.
+    // Rank: wins desc, then point differential desc, then points_for
+    // desc, then team id so a full tie always lands the same way (the
+    // bot's get_standings and bracket.html seed playoffs from this order).
     merged.sort((a, b) =>
       (b.wins - a.wins) ||
       (b.diff - a.diff) ||
-      (b.points_for - a.points_for)
+      (b.points_for - a.points_for) ||
+      (String(a.team_id) < String(b.team_id) ? -1 : String(a.team_id) > String(b.team_id) ? 1 : 0)
     );
 
     const body = document.getElementById('standings-body');
