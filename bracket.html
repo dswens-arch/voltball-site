@@ -166,6 +166,20 @@
     padding:6px 14px; border-radius:20px; display:inline-block; margin:6px auto 0; text-align:center;
   }
 
+  /* Season 2+ brackets: one column per round, sized to the league. */
+  .bracket-section{ margin-bottom:44px; }
+  .bracket-section h2{ font-size:18px; margin:0 0 4px; }
+  .bracket-section .bracket-note{ color:var(--text-dim); font-size:13px; margin:0 0 18px; }
+  .rounds{ display:grid; grid-auto-flow:column; grid-auto-columns:minmax(220px, 1fr); gap:22px; overflow-x:auto; padding-bottom:6px; }
+  .round-col{ display:flex; flex-direction:column; justify-content:space-around; gap:16px; }
+  .round-col .round-title{ margin-bottom:4px; }
+  .seed{ font-family:'IBM Plex Mono',monospace; font-size:11px; color:var(--text-dim); min-width:22px; }
+  .bye-card{ opacity:0.7; }
+  .bye-tag{ font-family:'IBM Plex Mono',monospace; font-size:10px; color:var(--text-dim); border:1px solid var(--line); border-radius:4px; padding:1px 6px; }
+  .champion-banner.consolation{ border-color:var(--guard); box-shadow:none; }
+  .champion-banner.consolation .cname{ color:var(--guard); }
+  .sits-out{ color:var(--text-dim); font-size:13px; margin-top:-24px; margin-bottom:36px; }
+
   .toast{
     position:fixed; top:80px; left:50%; transform:translateX(-50%) translateY(-10px); opacity:0;
     background:var(--panel-2); border:1px solid var(--guard); color:var(--guard);
@@ -204,6 +218,7 @@
     .bracket-connector{ display:none; }
     .bracket-semis-col{ max-width:none; gap:16px; }
     .bracket-final-col{ max-width:none; }
+    .rounds{ grid-auto-flow:row; grid-auto-columns:auto; }
   }
 </style>
 </head>
@@ -250,7 +265,31 @@
   <div id="error-state"></div>
   <div id="empty-state">
     <h2 class="display">Playoffs haven't started yet</h2>
-    <p id="empty-detail">The top 4 teams get seeded into semifinals once the regular season wraps up — check back then.</p>
+    <p id="empty-detail">The playoff field and the consolation bracket get seeded once the regular season wraps up — check back then.</p>
+  </div>
+
+  <div id="bracket-wrap-v2" style="display:none; margin-top:36px;">
+    <div class="champion-banner" id="v2-champion-banner">
+      <div class="crown">🏆</div>
+      <div class="cname" id="v2-champion-name">—</div>
+      <div class="clabel">Season Champion</div>
+    </div>
+    <div class="champion-banner consolation" id="v2-consolation-banner">
+      <div class="crown">🎗️</div>
+      <div class="cname" id="v2-consolation-name">—</div>
+      <div class="clabel">Consolation Bracket Winner</div>
+    </div>
+    <div class="bracket-section" id="title-section">
+      <h2 class="display">Playoffs</h2>
+      <p class="bracket-note" id="title-note"></p>
+      <div class="rounds" id="title-rounds"></div>
+    </div>
+    <div class="bracket-section" id="consolation-section" style="display:none;">
+      <h2 class="display">Consolation Bracket</h2>
+      <p class="bracket-note" id="consolation-note"></p>
+      <div class="rounds" id="consolation-rounds"></div>
+    </div>
+    <p class="sits-out" id="sits-out" style="display:none;"></p>
   </div>
 
   <div id="bracket-wrap">
@@ -401,6 +440,211 @@ function fmtStatus(status){
   return { active: "In Season", playoffs: "Playoffs", complete: "Final", upcoming: "Upcoming" }[status] || status;
 }
 
+// ─────────────────────────────────────────────
+// Season 2+ playoff format. JavaScript copy of the bot's
+// voltball_playoffs.py -- keep the two in step. Both brackets use one
+// 8-slot template (1v8, 4v5, 2v7, 3v6, no reseeding); a seed the bracket
+// doesn't have is a bye. Seeds come from the final regular-season
+// standings, which playoff games no longer change.
+// ─────────────────────────────────────────────
+const SLOT_ORDER = { 4: [1, 4, 2, 3], 8: [1, 8, 4, 5, 2, 7, 3, 6] };
+
+function planForCount(n){
+  if (n < 4) return { titleSize: 0, consolationSize: 0, slots: 0, rounds: 0 };
+  if (n < 8) return { titleSize: 4, consolationSize: 0, slots: 4, rounds: 2 };
+  const title = n >= 14 ? 8 : 6;
+  return { titleSize: title, consolationSize: Math.min(8, n - title), slots: 8, rounds: 3 };
+}
+
+function roundName(plan, i){
+  if (plan.rounds === 3){
+    return [plan.titleSize === 6 ? 'Wild Card Round' : 'Quarterfinals', 'Semifinals', 'Championship'][i] || `Round ${i + 1}`;
+  }
+  return ['Semifinals', 'Championship'][i] || `Round ${i + 1}`;
+}
+
+function consolationRoundName(plan, i){
+  if (i === plan.rounds - 1) return 'Consolation Final';
+  if (i === plan.rounds - 2) return 'Consolation Semifinals';
+  return 'Consolation First Round';
+}
+
+// Same order as get_standings() in the bot and standings.html: wins,
+// point differential (1 decimal), points for, then team id so a full
+// tie always lands the same way.
+function rankStandings(rows){
+  const diff = r => Math.round(((r.points_for ?? 0) - (r.points_against ?? 0)) * 10) / 10;
+  return [...rows].sort((a, b) =>
+    ((b.wins ?? 0) - (a.wins ?? 0)) ||
+    (diff(b) - diff(a)) ||
+    ((b.points_for ?? 0) - (a.points_for ?? 0)) ||
+    (String(a.team_id) < String(b.team_id) ? -1 : String(a.team_id) > String(b.team_id) ? 1 : 0)
+  ).map(r => r.team_id);
+}
+
+// winnerOf(roundIndex, a, b) -> { decided, winner, match, forfeit, live }.
+// decided with winner null = both sides forfeited (empty seat).
+function buildBracketRounds(seededIds, slots, winnerOf){
+  if (!seededIds.length || !SLOT_ORDER[slots]) return [];
+  const seedOf = {};
+  seededIds.forEach((id, i) => { seedOf[id] = i + 1; });
+  let seats = SLOT_ORDER[slots].map(s => ({ id: s <= seededIds.length ? seededIds[s - 1] : null, known: true }));
+  const rounds = [];
+  let r = 0;
+  while (seats.length >= 2){
+    const entries = [], next = [];
+    for (let i = 0; i < seats.length; i += 2){
+      const A = seats[i], B = seats[i + 1];
+      const e = { a: A.id, b: B.id, seedA: seedOf[A.id] || null, seedB: seedOf[B.id] || null, winner: null };
+      if (!(A.known && B.known)){
+        e.kind = 'pending'; next.push({ id: null, known: false });
+      } else if (A.id && B.id){
+        e.kind = 'game';
+        const res = winnerOf(r, A.id, B.id);
+        e.result = res;
+        const w = (res.winner === A.id || res.winner === B.id) ? res.winner : null;
+        e.winner = w;
+        next.push({ id: w, known: !!w || !!res.decided });
+      } else if (A.id || B.id){
+        e.kind = 'bye'; e.winner = A.id || B.id; next.push({ id: e.winner, known: true });
+      } else {
+        e.kind = 'empty'; next.push({ id: null, known: true });
+      }
+      entries.push(e);
+    }
+    rounds.push(entries);
+    seats = next;
+    r += 1;
+  }
+  return rounds;
+}
+
+function bracketChampion(rounds){
+  if (!rounds.length) return null;
+  const last = rounds[rounds.length - 1][0];
+  return (last.kind === 'game' || last.kind === 'bye') ? last.winner : null;
+}
+
+function ordinal(n){
+  const s = ['th', 'st', 'nd', 'rd'], v = n % 100;
+  return n + (s[(v - 20) % 10] || s[v] || s[0]);
+}
+
+function teamSide(teamsById, teamId, seed, won, score){
+  const team = teamsById[teamId];
+  if (!team) return `<div class="side"><div class="tbd-label">To be decided</div></div>`;
+  const img = (team.hero_type && HERO_IMAGE[team.hero_type]) || avatarFor(teamId);
+  const isYou = teamId === myTeamId;
+  return `<div class="side ${won ? 'winner' : ''}">
+    <span class="seed">${seed ? '#' + seed : ''}</span>
+    <img src="${img}" onerror="this.onerror=null; this.src='${avatarFor(teamId)}';" alt="">
+    <div class="side-info">
+      <div class="side-name ${won ? 'winner-text' : ''}">${team.team_name}${team.is_cpu ? '<span class="cpu-tag">CPU</span>' : ''}${isYou ? '<span class="you-tag">YOU</span>' : ''}</div>
+      <div class="side-hero">${team.hero_type || 'No Coach'}</div>
+    </div>
+    ${score !== null && score !== undefined ? `<div class="side-score ${won ? 'winner-text' : ''}">${score}</div>` : ''}
+  </div>`;
+}
+
+function renderEntry(e, teamsById){
+  if (e.kind === 'empty') return '';
+  if (e.kind === 'bye'){
+    return `<div class="match-card bye-card">${teamSide(teamsById, e.winner, e.winner === e.a ? e.seedA : e.seedB, false, null)}
+      <div class="side"><span class="bye-tag">BYE</span></div></div>`;
+  }
+  if (e.kind === 'pending'){
+    const known = [[e.a, e.seedA], [e.b, e.seedB]].filter(([id]) => id);
+    const sides = known.map(([id, seed]) => teamSide(teamsById, id, seed, false, null)).join('');
+    const waiting = `<div class="side"><div class="tbd-label">Awaiting earlier game</div></div>`;
+    return `<div class="match-card tbd">${sides}${known.length < 2 ? waiting : ''}${known.length === 0 ? waiting : ''}</div>`;
+  }
+  const res = e.result || {};
+  const m = res.match;
+  const showScore = res.decided && m;
+  const scoreFor = id => showScore ? Math.round(id === m.team_a_id ? m.team_a_score : m.team_b_score) : null;
+  return `<div class="match-card">
+    ${teamSide(teamsById, e.a, e.seedA, e.winner === e.a, res.forfeit ? (e.winner === e.a ? 'W' : 'FF') : scoreFor(e.a))}
+    ${teamSide(teamsById, e.b, e.seedB, e.winner === e.b, res.forfeit ? (e.winner === e.b ? 'W' : 'FF') : scoreFor(e.b))}
+    ${res.live ? `<div class="still-airing-badge">🔴 LIVE — SCORE HIDDEN</div>` : ''}
+  </div>`;
+}
+
+function renderRounds(rounds, nameFor, teamsById){
+  return rounds.map((entries, i) => {
+    const cards = entries.map(e => renderEntry(e, teamsById)).filter(Boolean).join('');
+    if (!cards) return '';
+    return `<div class="round-col"><div class="round-title">${nameFor(i)}</div>${cards}</div>`;
+  }).join('');
+}
+
+// Returns true if it rendered the season 2+ layout, false if this
+// season's playoffs were scheduled the old way (season 1: top 4 only,
+// and playoff games counted in standings) so the old layout should run.
+function renderV2(season, schedule, matches, standings, teamsById){
+  const ranked = rankStandings(standings);
+  const plan = planForCount(ranked.length);
+  if (!plan.rounds) return false;
+  const firstWeek = season.week_count + 1;
+  const titleSeeds = ranked.slice(0, plan.titleSize);
+  const consSeeds = ranked.slice(plan.titleSize, plan.titleSize + plan.consolationSize);
+  const out = ranked.slice(plan.titleSize + plan.consolationSize);
+
+  const samePair = (r, a, b) => (r.team_a_id === a && r.team_b_id === b) || (r.team_a_id === b && r.team_b_id === a);
+  const winnerOf = (roundIndex, a, b) => {
+    const w = firstWeek + roundIndex;
+    const m = matches.find(x => x.week_number === w && samePair(x, a, b));
+    // Same spoiler gate as the old layout: a result only shows once its
+    // recap has posted in Discord.
+    if (m) return m.recap_posted_at ? { decided: true, winner: m.winner_team_id, match: m } : { decided: false, live: true, match: m };
+    const sch = schedule.find(x => x.week_number === w && samePair(x, a, b));
+    if (sch && sch.is_forfeit) return { decided: true, winner: sch.forfeit_winner_team_id || null, forfeit: true };
+    return { decided: false };
+  };
+
+  const titleRounds = buildBracketRounds(titleSeeds, plan.slots, winnerOf);
+  const consRounds = buildBracketRounds(consSeeds, plan.slots, winnerOf);
+
+  // Check the first round against what the bot actually scheduled.
+  const expected = [...titleRounds[0], ...(consRounds[0] || [])].filter(e => e.kind === 'game');
+  const actual = schedule.filter(x => x.week_number === firstWeek);
+  const sameRound = expected.length === actual.length && expected.every(e => actual.some(x => samePair(x, e.a, e.b)));
+  if (!sameRound) return false;
+
+  document.getElementById('title-rounds').innerHTML = renderRounds(titleRounds, i => roundName(plan, i), teamsById);
+  document.getElementById('title-note').textContent =
+    `Top ${plan.titleSize} in the final standings.` + (plan.titleSize === 6 ? ' Seeds 1 and 2 have a first-round bye.' : '');
+  if (consSeeds.length){
+    document.getElementById('consolation-rounds').innerHTML = renderRounds(consRounds, i => consolationRoundName(plan, i), teamsById);
+    document.getElementById('consolation-note').textContent =
+      `Teams that finished ${ordinal(plan.titleSize + 1)} to ${ordinal(plan.titleSize + consSeeds.length)}.` +
+      (consSeeds.length < 8 ? ' The top seeds have a first-round bye.' : '');
+    document.getElementById('consolation-section').style.display = 'block';
+  }
+  if (out.length){
+    const el = document.getElementById('sits-out');
+    el.textContent = `Teams that finished ${ordinal(plan.titleSize + consSeeds.length + 1)} or lower sit out the playoff weeks.`;
+    el.style.display = 'block';
+  }
+
+  const champ = bracketChampion(titleRounds);
+  if (champ && teamsById[champ]){
+    document.getElementById('v2-champion-name').textContent = teamsById[champ].team_name;
+    document.getElementById('v2-champion-banner').style.display = 'block';
+  }
+  const consChamp = bracketChampion(consRounds);
+  if (consChamp && teamsById[consChamp]){
+    document.getElementById('v2-consolation-name').textContent = teamsById[consChamp].team_name;
+    document.getElementById('v2-consolation-banner').style.display = 'block';
+  }
+
+  const weekOf = season.current_week - season.week_count;
+  document.getElementById('page-title').textContent = season.status === 'complete'
+    ? 'Playoff Bracket — Final'
+    : `Playoff Bracket — ${roundName(plan, Math.max(0, Math.min(plan.rounds - 1, weekOf - 1)))}`;
+  document.getElementById('bracket-wrap-v2').style.display = 'block';
+  return true;
+}
+
 // Renders one match card. pairing may be null (round not seeded yet --
 // e.g. championship before semis resolve). match may be null (seeded
 // but not yet resolved this week).
@@ -472,7 +716,7 @@ async function init(){
       document.getElementById('empty-detail').textContent =
         season.status === 'active'
           ? `Regular season in progress — Week ${season.current_week} of ${season.week_count}. The bracket seeds once the last regular-season week resolves.`
-          : `The top 4 teams get seeded into semifinals once the ${season.week_count}-week regular season wraps up.`;
+          : `The playoff field and the consolation bracket get seeded once the ${season.week_count}-week regular season wraps up.`;
       document.getElementById('empty-state').style.display = 'block';
       return;
     }
@@ -481,10 +725,11 @@ async function init(){
     const semisWeek = season.week_count + 1;
     const finalWeek = season.week_count + 2;
 
-    const [schedule, matches, teams] = await Promise.all([
+    const [schedule, matches, teams, standings] = await Promise.all([
       supabaseGet(`voltball_schedule?season_id=eq.${season.id}&is_playoff=eq.true&select=*`),
       supabaseGet(`voltball_matches?season_id=eq.${season.id}&is_playoff=eq.true&select=*`),
       supabaseGet(`voltball_teams_public?season_id=eq.${season.id}&select=*`),
+      supabaseGet(`voltball_standings?season_id=eq.${season.id}&select=*`),
     ]);
 
     document.getElementById('loading').style.display = 'none';
@@ -496,6 +741,11 @@ async function init(){
     const finalPairing = schedule.find(s => s.week_number === finalWeek) || null;
     const semisMatches = matches.filter(m => m.week_number === semisWeek);
     const finalMatch = matches.find(m => m.week_number === finalWeek) || null;
+
+    if (renderV2(season, schedule, matches, standings, teamsById)) return;
+
+    // Older seasons (season 1): top 4, semifinal and final.
+    document.getElementById('title-section').style.display = 'none';
 
     if (semisPairings.length === 0){
       // Playoffs status flipped but the bracket-seeding step hasn't
@@ -569,7 +819,7 @@ function applyMyTeamHighlight(team){
   if (!team) return;
   myTeamId = team.id;
   // Re-render is the simplest way to apply the highlight after the
-  // fact -- the bracket is small (at most 3 cards), so a full re-run
+  // fact -- the bracket is small (at most ~15 cards), so a full re-run
   // of init() is cheap and avoids maintaining a second code path just
   // to patch classes onto already-rendered cards.
   init();
