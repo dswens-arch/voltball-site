@@ -428,6 +428,7 @@
       <a class="nav-link" href="./standings.html">Standings</a>
       <a class="nav-link" href="./bracket.html">Bracket</a>
       <a class="nav-link active" href="./results.html">Results</a>
+      <a class="nav-link" href="./records.html">Records</a>
       <a class="nav-link" href="./guide.html">Guide</a>
     </div>
     <button class="wallet-btn" id="wallet-btn" onclick="connectWallet()">Connect Wallet</button>
@@ -455,6 +456,8 @@
     <h1 class="display" id="page-title">Results</h1>
     <div class="sub" id="page-sub">Loading season…</div>
   </div>
+  <div class="season-controls" id="season-controls"></div>
+  <div id="vb-status" style="margin:10px 0 4px;"></div>
 
   <div id="loading">Loading results…</div>
   <div id="error-state"></div>
@@ -539,6 +542,8 @@
 
 <div class="toast" id="toast"></div>
 
+<script src="seasons.js"></script>
+<script src="status.js"></script>
 <script type="module">
 import { PeraWalletConnect } from "https://esm.sh/@perawallet/connect@1";
 
@@ -1191,10 +1196,15 @@ function startLivePlayback(match){
 
 async function init(){
   try {
-    const seasons = await supabaseGet(
-      `voltball_seasons?guild_id=eq.${GUILD_ID}&order=created_at.desc&limit=1&select=*`
-    );
-    const season = seasons[0];
+    // Season archive: ?season=<id> picks a season; otherwise the newest
+    // one that has started, so a season in sign-ups doesn't blank the page.
+    // Live mode (?live=...) always follows the season being played now.
+    const allSeasons = await VBSeasons.loadSeasons(supabaseGet, GUILD_ID);
+    const isLiveLink = new URLSearchParams(location.search).has('live');
+    const seasonChoice = VBSeasons.chooseSeason(allSeasons);
+    const playing = allSeasons.find(s => s.status === 'active' || s.status === 'playoffs');
+    const season = isLiveLink ? (playing || allSeasons[0]) : seasonChoice.season;
+    if (!isLiveLink) VBSeasons.renderSeasonControls('season-controls', seasonChoice);
     currentSeason = season;
 
     if (!season){
