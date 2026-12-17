@@ -402,6 +402,7 @@
   </div>
 </nav>
 <script src="conditions.js"></script>
+<script src="practice.js"></script>
 <script>
   function toggleMobileNav(){
     const links = document.getElementById('nav-links');
@@ -1480,6 +1481,33 @@ async function loadMyTeamAndRoster(){
     banner.style.cssText = 'background:var(--panel); border:1px solid var(--qb); border-radius:8px; padding:12px 16px; margin-bottom:24px; font-size:12px; color:var(--text-dim);';
     banner.innerHTML = `<b style="color:var(--qb);">Hold on</b> — last week's games are still airing. You can browse and build a lineup below, but it can't be locked in (and injury reports aren't shown yet) until every match finishes.`;
     document.getElementById('app').prepend(banner);
+  }
+
+  // Practice day drill (practice.js). Picks happen in Discord; this
+  // only shows where the coach stands. Picks lock when the week opens,
+  // Saturday 9 AM Central, until current_week moves on Sunday night.
+  // Prepended before the condition banner so that one stays on top.
+  if (!seasonNotStarted && window.VoltballPractice && currentTeam){
+    try {
+      const picks = await window.VoltballPractice.fetchPicks(supabaseGet, currentSeason.id, currentSeason.current_week);
+      const d = window.VoltballPractice.drill(picks[currentTeam.id]);
+      const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', hourCycle: 'h23' })
+        .formatToParts(new Date()).map(p => [p.type, p.value]));
+      const locked = parts.weekday === 'Sun' || (parts.weekday === 'Sat' && Number(parts.hour) >= 9);
+      const wk = `Week ${currentSeason.current_week}`;
+      let text;
+      if (d && locked) text = `<b style="color:var(--guard);">${d.emoji} ${wk} practice drill: ${d.name}</b>. ${d.summary} Picks are locked for this week.`;
+      else if (d) text = `<b style="color:var(--guard);">${d.emoji} ${wk} practice drill: ${d.name}</b>. ${d.summary} You can change it in Discord with /voltball_drill until Saturday 9 AM Central.`;
+      else if (locked) text = `<b style="color:var(--guard);">🏈 No practice drill for ${wk}</b>. Picks are locked for this week, so this game has no drill boost.`;
+      else text = `<b style="color:var(--guard);">🏈 No practice drill picked for ${wk}</b>. Pick one in Discord with /voltball_drill or the Pick my drill button on Wednesday's practice day post, before Saturday 9 AM Central.`;
+      const banner = document.createElement('div');
+      banner.id = 'practice-banner';
+      banner.style.cssText = 'background:var(--panel); border:1px solid var(--guard); border-radius:8px; padding:12px 16px; margin-bottom:24px; font-size:12px; color:var(--text-dim);';
+      banner.innerHTML = `${text} <a href="guide.html#practice" style="color:var(--guard);">How drills work</a>`;
+      document.getElementById('app').prepend(banner);
+    } catch (err) {
+      console.error('practice drill', err);
+    }
   }
 
   // This week's match-day condition (conditions.js -- same pick as the

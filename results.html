@@ -439,6 +439,7 @@
   </div>
 </nav>
 <script src="conditions.js"></script>
+<script src="practice.js"></script>
 <script>
   function toggleMobileNav(){
     const links = document.getElementById('nav-links');
@@ -573,6 +574,13 @@ const QUARTER_LABEL = ["Q1","Q2","Q3","Q4"];
 // just uncapped, since a webpage has no reason to truncate at 10 the
 // way a Discord embed does.
 const HIGHLIGHT_MARKERS = ["⚡","❄️","🎭","📈","🛑","🥊","🦸","📋","🤕","🐊","TIE","MATCH-DAY CONDITION"];
+
+// Practice day drill (practice.js). The bot stores the drill key in the
+// lineup snapshot; matches from before practice day have none.
+function drillSuffix(lineup){
+  const d = lineup && lineup.drill && window.VoltballPractice ? window.VoltballPractice.drill(lineup.drill) : null;
+  return d ? ` · ${d.emoji} ${d.name} drill` : '';
+}
 
 // Match-day condition badge (conditions.js). The bot stores the week's
 // condition key in recap.condition; matches from before conditions
@@ -806,12 +814,12 @@ function renderMatchRecap(match, stats){
         <div class="rosters-grid">
           <div>
             <div class="roster-col-label">${teamA ? teamA.team_name : 'Unknown'}</div>
-            <div class="roster-col-tempo">${match.team_a_lineup ? `${match.team_a_lineup.formation} · Tempo ${match.team_a_lineup.tempo}` : ''}</div>
+            <div class="roster-col-tempo">${match.team_a_lineup ? `${match.team_a_lineup.formation} · Tempo ${match.team_a_lineup.tempo}${drillSuffix(match.team_a_lineup)}` : ''}</div>
             ${renderRosterPanel(match.team_a_lineup, stats)}
           </div>
           <div>
             <div class="roster-col-label">${teamB ? teamB.team_name : 'Unknown'}</div>
-            <div class="roster-col-tempo">${match.team_b_lineup ? `${match.team_b_lineup.formation} · Tempo ${match.team_b_lineup.tempo}` : ''}</div>
+            <div class="roster-col-tempo">${match.team_b_lineup ? `${match.team_b_lineup.formation} · Tempo ${match.team_b_lineup.tempo}${drillSuffix(match.team_b_lineup)}` : ''}</div>
             ${renderRosterPanel(match.team_b_lineup, stats)}
           </div>
         </div>
@@ -872,7 +880,7 @@ function tempoLabelJs(v){
 
 function tempoText(lineup){
   if (!lineup) return 'No lineup data';
-  return `${lineup.formation} · Tempo ${lineup.tempo} (${tempoLabelJs(lineup.tempo)})`;
+  return `${lineup.formation} · Tempo ${lineup.tempo} (${tempoLabelJs(lineup.tempo)})${drillSuffix(lineup)}`;
 }
 
 function highlightCardHtml(teamObj, highlight){
