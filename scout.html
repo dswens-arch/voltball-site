@@ -143,6 +143,8 @@
     border:1px solid var(--line); white-space:nowrap;
   }
 
+  .drill-tag{ color:var(--text); }
+  .drill-tag.first{ margin-left:auto; }
   .team-panel-body{ padding:16px 20px 20px; }
   .placeholder-note{ font-size:13px; color:var(--text-dim); font-style:italic; }
 
@@ -263,6 +265,7 @@
 
 <div class="toast" id="toast"></div>
 
+<script src="practice.js"></script>
 <script type="module">
 import { PeraWalletConnect } from "https://esm.sh/@perawallet/connect@1";
 
@@ -481,9 +484,11 @@ async function init(){
     document.getElementById('page-sub').innerHTML =
       `${season.name || 'Voltball'} ${pill}`;
 
-    const [teamsRows, lineupRows] = await Promise.all([
+    const [teamsRows, lineupRows, drillPicks] = await Promise.all([
       supabaseGet(`voltball_teams_public?season_id=eq.${season.id}&select=*`),
       seasonNotStarted ? Promise.resolve([]) : supabaseGet(`voltball_lineups?season_id=eq.${season.id}&week_number=eq.${season.current_week}&select=*`),
+      // Practice day drill picks for this week (practice.js), picked in Discord.
+      seasonNotStarted || !window.VoltballPractice ? Promise.resolve({}) : window.VoltballPractice.fetchPicks(supabaseGet, season.id, season.current_week),
     ]);
 
     document.getElementById('loading').style.display = 'none';
@@ -539,6 +544,7 @@ async function init(){
 
       let formationTag = '';
       let tempoTag = '';
+      let drillTag = '';
       let statusDot = '';
       let body;
       if (seasonNotStarted){
@@ -556,6 +562,12 @@ async function init(){
       } else {
         statusDot = `<span class="lineup-status-dot pending" title="No lineup yet"></span>`;
         body = `<div class="placeholder-note">⏳ No lineup submitted yet.</div>`;
+      }
+
+      // Practice day drill, beside the lineup tags (or alone if no lineup yet).
+      const drill = !team.is_cpu && window.VoltballPractice ? window.VoltballPractice.drill(drillPicks[team.id]) : null;
+      if (drill){
+        drillTag = `<div class="tempo-tag drill-tag${formationTag ? '' : ' first'}" title="Practice drill: ${drill.summary}">${drill.emoji} ${drill.name}</div>`;
       }
 
       // Only the full roster breakdown collapses -- with 17+ teams this
@@ -578,6 +590,7 @@ async function init(){
           </div>
           ${formationTag}
           ${tempoTag}
+          ${drillTag}
           ${hasLineup ? '<span class="expand-chevron">▼</span>' : ''}
         </div>
         ${bodyHtml}

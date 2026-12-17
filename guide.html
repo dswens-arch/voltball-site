@@ -210,6 +210,7 @@
       <li><a href="#stats">Season-allocated stats</a></li>
       <li><a href="#formation">Formation & Tempo</a></li>
       <li><a href="#conditions">Match-day conditions</a></li>
+      <li><a href="#practice">Practice day</a></li>
       <li><a href="#heroes">Coach Heroes</a></li>
       <li><a href="#match">How a match plays out</a></li>
       <li><a href="#outcomes">What actually decides the outcome</a></li>
@@ -280,6 +281,20 @@
       <tr><td><b>🥵 Heat Wave</b></td><td>From the 3rd quarter, Tempo 8+ scores 5% less and Tempo 3 or lower 2% more</td><td>Controlled Tempo</td></tr>
     </table>
     <p>The effects are small on purpose. A condition tips the choice between formations and Tempos for the week, but a stronger roster still usually wins.</p>
+  </section>
+
+  <section id="practice">
+    <h2><span class="dot" style="background:var(--guard);"></span>Practice day</h2>
+    <p>Every <b>Wednesday at 1 PM Central</b> the bot posts practice day in Discord: each matchup, a one-line scouting note on every opponent, and Sunday's forecast. Each coach can pick <b>one drill</b> for that Sunday's game, with the <b>Pick my drill</b> button on that post or <b>/voltball_drill</b>. You can change your pick until the week opens on <b>Saturday at 9 AM Central</b>, when picks lock and the week's matchup post lists every team's drill. Picks show on Scout as soon as they're made.</p>
+    <table class="formation-table">
+      <tr><th>Drill</th><th>Effect for that game</th><th>Tends to favor</th></tr>
+      <tr><td><b>🏃 Run Game</b></td><td>Surge Backs score 2% more</td><td>Offense</td></tr>
+      <tr><td><b>📋 Playbook</b></td><td>Conductors score 3.5% more</td><td>Defense or Balanced</td></tr>
+      <tr><td><b>🛡️ Tackling</b></td><td>Guards 3.5% stronger, on defense and turnovers</td><td>Defense</td></tr>
+      <tr><td><b>⏱️ Two-Minute Drill</b></td><td>4th quarter scores 3% more</td><td>Any formation</td></tr>
+      <tr><td><b>💪 Conditioning</b></td><td>Injury chance halved, no scoring boost</td><td>A thin bench</td></tr>
+    </table>
+    <p>A drill that fits your formation is worth about 2 to 4 points of win rate. No pick means no boost and no penalty, and CPU teams never drill. Not sure which to pick? Tag the bot in Discord and ask <i>"which drill should I pick?"</i> It runs your game with each drill and puts a <b>Lock in</b> button under its answer. Coaches with a game and no pick get a reminder DM on Friday evening, unless they've turned reminders off with /voltball_reminders.</p>
   </section>
 
   <section id="heroes">
@@ -417,6 +432,7 @@ turnover_bonus&nbsp;&nbsp;&nbsp;&nbsp; = own Guard_pool(INS) × <span class="fva
     <h2><span class="dot" style="background:var(--guard);"></span>The weekly rhythm</h2>
     <ul>
       <li>Lineups can be set, and <b>changed</b>, any time before that week's matches actually air — locking in isn't final until kickoff</li>
+      <li>Wednesday at 1 PM Central is <a href="#practice">practice day</a>: pick a drill in Discord before the week opens Saturday at 9 AM</li>
       <li>Matches for the week go live in a staggered broadcast through the day, not all at once</li>
       <li>Scores and standings stay hidden for a match until it's actually finished airing — even your own result, checked on your own team page, respects this. No spoilers, ever.</li>
     </ul>
