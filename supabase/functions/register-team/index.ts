@@ -75,6 +75,7 @@ const HERO_ASSET_IDS: Record<number, string> = {
   3672860859: 'Alien',
   3684236824: 'Bat',
   3686974146: 'Bison',
+  3817139074: 'Tree',   // custom Hero, placeholder name
 }
 const COLLAB_ASSET_IDS: Record<number, string> = {
   2647684790: 'ShittyKitties',
