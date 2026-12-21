@@ -229,7 +229,6 @@
       <a class="nav-link" href="./guide.html">Guide</a>
     </div>
     <button class="wallet-btn" id="wallet-btn" onclick="connectWallet()">Connect Wallet</button>
-    <button id="highlight-me-btn" onclick="signAndHighlightMyTeam()" style="display:none; background:var(--panel-2); border:1px solid var(--line); color:var(--text-dim); font-family:'Chakra Petch',sans-serif; font-weight:600; font-size:11px; padding:8px 12px; border-radius:6px; cursor:pointer; margin-left:8px; white-space:nowrap;">📍 Show my team</button>
     <button class="hamburger-btn" id="hamburger-btn" onclick="toggleMobileNav()" aria-label="Toggle menu" aria-expanded="false">
       <span></span><span></span><span></span>
     </button>
@@ -272,7 +271,6 @@ import { PeraWalletConnect } from "https://esm.sh/@perawallet/connect@1";
 const GUILD_ID = "1310425792349601985";
 const SUPABASE_URL = "https://texlxhkzsbvwvptjanhd.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRleGx4aGt6c2J2d3ZwdGphbmhkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM4NTU3MTYsImV4cCI6MjA4OTQzMTcxNn0.yihmxMxvdnV0zLaT8JVddT0zYd9MB3Ol9mj0Xnfl4KM";
-const FN_GET_MY_TEAM = "https://texlxhkzsbvwvptjanhd.supabase.co/functions/v1/get-my-team";
 
 // ── Wallet state — only used to find & highlight "your" panel. Scout
 // itself never needed a wallet; this is purely additive. ──
@@ -337,25 +335,6 @@ async function supabaseGet(path){
   return res.json();
 }
 
-async function signPayload(canonicalObj, humanMessage){
-  const message = JSON.stringify(canonicalObj);
-  const signedData = await peraWallet.signData(
-    [{ data: new TextEncoder().encode(message), message: humanMessage }],
-    accountAddress
-  );
-  return btoa(String.fromCharCode(...signedData[0]));
-}
-
-async function callFunction(url, payload){
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const result = await res.json();
-  return { status: res.status, result };
-}
-
 function toast(msg, isError=false){
   const el = document.getElementById('toast');
   el.textContent = msg;
@@ -381,23 +360,6 @@ function getCachedTeam(address){
     console.error("Reading team cache failed (non-fatal):", err);
     return null;
   }
-}
-function setCachedTeam(address, team){
-  try {
-    localStorage.setItem(teamCacheKey(address), JSON.stringify({ team, cachedAt: Date.now() }));
-  } catch (err) {
-    console.error("Writing team cache failed (non-fatal):", err);
-  }
-}
-
-async function getMyTeam(){
-  const guildId = GUILD_ID;
-  const timestamp = Math.floor(Date.now() / 1000);
-  const payload = { guild_id: guildId, timestamp };
-  const signature = await signPayload({ guild_id: guildId, timestamp }, "Check your Voltball team");
-  payload.address = accountAddress;
-  payload.signature = signature;
-  return callFunction(FN_GET_MY_TEAM, payload);
 }
 
 let zappyStats = null;
@@ -643,8 +605,8 @@ function applyMyTeamHighlight(team){
 }
 
 // Automatic, free -- only ever reads an EXISTING cached identity, never
-// signs. If nothing's cached, shows the opt-in button instead of
-// silently prompting a wallet signature just to browse Scout.
+// signs. Your team gets cached when you sign in on the Lineup page; with
+// nothing cached, there's simply no highlight (no signature prompt).
 // This used to sign automatically on every connect/reconnect, on every
 // page -- a real, reported annoyance (repeated unexplained "sign this
 // transaction" prompts just from clicking around the site).
@@ -661,30 +623,8 @@ async function tryHighlightFromCache(){
 
   if (team){
     applyMyTeamHighlight(team);
-  } else {
-    const btn = document.getElementById('highlight-me-btn');
-    if (btn) btn.style.display = 'inline-block';
   }
 }
-
-// Only reachable via the explicit "Show my team" button -- this is the
-// ONE place a fresh wallet signature gets requested on this page, and
-// only because the person asked for it, not automatically on connect.
-window.signAndHighlightMyTeam = async function(){
-  await seasonLoadPromise;
-  if (!currentSeason) return;
-  try {
-    const { status, result } = await getMyTeam();
-    if (status === 200 && result.team){
-      setCachedTeam(accountAddress, result.team);
-      applyMyTeamHighlight(result.team);
-      const btn = document.getElementById('highlight-me-btn');
-      if (btn) btn.style.display = 'none';
-    }
-  } catch (err) {
-    console.error(err);
-  }
-};
 
 function highlightMyTeamPanel(){
   if (!myTeamId) return;

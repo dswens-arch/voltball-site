@@ -49,6 +49,19 @@
     color:var(--text-dim); text-decoration:none; padding:6px 2px; border-bottom:2px solid transparent;
   }
   .nav-link.current{ color:var(--striker); border-bottom-color:var(--striker); }
+  .wallet-btn{
+    background: var(--striker); color:#0B0D14; border:none; border-radius:6px;
+    padding: 10px 20px; font-family:'Chakra Petch',sans-serif; font-weight:600; font-size:14px;
+    cursor:pointer; letter-spacing:0.02em; transition: all .15s ease; white-space:nowrap;
+    position:relative; z-index:70;
+  }
+  .wallet-btn:hover{ box-shadow: 0 0 24px rgba(232,255,60,0.4); transform: translateY(-1px); }
+  .wallet-btn.connected{
+    background:var(--panel-2); color:var(--guard); border:1px solid var(--guard);
+    display:flex; align-items:center; gap:8px; cursor:default;
+  }
+  .wallet-btn.connected:hover{ box-shadow:none; transform:none; }
+  .dot{ width:7px; height:7px; border-radius:50%; background:var(--guard); box-shadow:0 0 8px var(--guard); }
 
   .hamburger-btn{
     display:none; flex-direction:column; justify-content:center; gap:5px;
@@ -147,7 +160,10 @@
 
   @media (max-width: 700px){
     nav{ padding: 14px 16px; backdrop-filter: none; }
+    .nav-right{ flex-direction:row; align-items:center; gap:12px; }
     .hamburger-btn{ display:flex; }
+    .wallet-btn{ font-size:12px; padding:8px 14px; }
+    .wallet-btn.connected{ font-size:11px; padding:7px 12px; }
     .nav-links{
       display:none; position:fixed; inset:0;
       background: var(--bg);
@@ -179,6 +195,7 @@
       <a class="nav-link" href="./records.html">Records</a>
       <a class="nav-link current" href="./guide.html">Guide</a>
     </div>
+    <button class="wallet-btn" id="wallet-btn" onclick="connectWallet()">Connect Wallet</button>
     <button class="hamburger-btn" id="hamburger-btn" onclick="toggleMobileNav()" aria-label="Toggle menu" aria-expanded="false">
       <span></span><span></span><span></span>
     </button>
@@ -450,6 +467,45 @@ function toggleHero(btn){
   btn.closest('.hero-item').classList.toggle('open');
 }
 window.toggleHero = toggleHero;
+</script>
+<script type="module">
+import { PeraWalletConnect } from "https://esm.sh/@perawallet/connect@1";
+
+// ── Wallet connect (nav consistency with other pages; the guide itself
+// needs no wallet). Same session as every other page, so a coach who
+// connected on Lineup shows as connected here too. ──
+const peraWallet = new PeraWalletConnect();
+
+function showConnected(address){
+  const btn = document.getElementById('wallet-btn');
+  btn.innerHTML = `<span class="dot"></span> ${address.slice(0,6)}…${address.slice(-4)}`;
+  btn.classList.add('connected');
+  btn.onclick = null;
+  btn.disabled = false;
+}
+
+window.connectWallet = async function(){
+  const btn = document.getElementById('wallet-btn');
+  if (btn.classList.contains('connected')) return;
+  btn.textContent = "Connecting…";
+  btn.disabled = true;
+  try {
+    const accounts = await peraWallet.connect();
+    peraWallet.connector?.on("disconnect", () => location.reload());
+    showConnected(accounts[0]);
+  } catch (err) {
+    btn.textContent = "Connect Wallet";
+    btn.disabled = false;
+    if (err?.data?.type !== "CONNECT_MODAL_CLOSED") console.error(err);
+  }
+};
+
+peraWallet.reconnectSession().then(accounts => {
+  if (accounts.length){
+    peraWallet.connector?.on("disconnect", () => location.reload());
+    showConnected(accounts[0]);
+  }
+}).catch(() => {});
 </script>
 
 </body>
