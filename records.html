@@ -224,6 +224,17 @@
   .lb-val .num{ font-family:'IBM Plex Mono',monospace; font-weight:600; font-size:15px; }
   .lb-val .unit{ color:var(--text-dim); font-size:11px; }
   .lb-empty{ color:var(--text-dim); font-size:13px; padding:10px 0; }
+  /* A signed-in coach's own Zappies (held in the connected wallet). Same
+     yellow edge and YOU-style tag as "your team" on Standings. */
+  .lb-row.mine{ background:rgba(232,255,60,0.06); box-shadow: inset 3px 0 0 var(--striker); margin:0 -10px; padding-left:10px; padding-right:10px; border-radius:6px; }
+  .lb-row.mine .lb-rank{ color:var(--striker); }
+  .lb-row.mine img{ box-shadow:0 0 0 2px var(--striker); }
+  .you-tag{
+    font-family:'Chakra Petch',sans-serif; font-weight:700; font-size:9px; letter-spacing:0.04em; color:#0B0D14;
+    background:var(--striker); border-radius:4px; padding:1px 6px; margin-left:6px; vertical-align:middle;
+  }
+  .mine-note{ color:var(--text-dim); font-size:12px; margin:-4px 0 12px; }
+  .mine-note b{ color:var(--striker); }
   .coach-table{ width:100%; min-width:0; border-collapse:collapse; font-size:13px; }
   .coach-table th{ text-align:left; color:var(--text-dim); font-weight:500; font-size:11px; text-transform:uppercase; letter-spacing:0.06em; padding:6px 4px; }
   .coach-table td{ padding:7px 4px; border-top:1px solid var(--line); }
@@ -250,6 +261,7 @@
       <a class="nav-link active" href="./records.html">Records</a>
       <a class="nav-link" href="./guide.html">Guide</a>
     </div>
+    <button class="wallet-btn" id="wallet-btn" onclick="connectWallet()">Connect Wallet</button>
     <button class="hamburger-btn" id="hamburger-btn" onclick="toggleMobileNav()" aria-label="Toggle menu" aria-expanded="false">
       <span></span><span></span><span></span>
     </button>
@@ -286,6 +298,7 @@
 
     <div class="section-title" style="margin-top:28px;">Leaderboards</div>
     <div class="season-controls" id="season-controls"></div>
+    <div class="mine-note" id="mine-note" style="display:none;"></div>
 
     <div class="boards" style="margin-top:12px;">
       <div class="rec-card">
@@ -392,6 +405,12 @@ const fmt1 = n => (Math.round(n * 10) / 10).toLocaleString(undefined, { minimumF
 const fmt0 = n => Math.round(n).toLocaleString();
 
 let zappyStats = {};
+
+// Zappies in the signed-in coach's wallet (asset_id strings). Filled by
+// the wallet script at the bottom of the page; empty when signed out.
+let myZappies = new Set();
+let shown = null; // { data, boards, filter } -- kept so a sign-in can re-render
+const isMine = id => myZappies.has(String(id));
 
 // Every match of a season whose recap has posted (the spoiler gate).
 async function loadSeasonData(season){
@@ -560,28 +579,54 @@ function zappyImg(id){
 }
 
 function lbRow(rank, id, name, meta, num, unit){
-  return `<div class="lb-row">
+  const mine = isMine(id);
+  return `<div class="lb-row${mine ? ' mine' : ''}">
     <div class="lb-rank">${rank}</div>
     <img src="${zappyImg(id)}" onerror="this.onerror=null; this.src='${avatarFor(id)}';" alt="">
-    <div class="lb-main"><div class="lb-name">${esc(name)}</div><div class="lb-meta">${meta}</div></div>
+    <div class="lb-main"><div class="lb-name">${esc(name)}${mine ? '<span class="you-tag">YOURS</span>' : ''}</div><div class="lb-meta">${meta}</div></div>
     <div class="lb-val"><div class="num">${num}</div><div class="unit">${unit}</div></div>
   </div>`;
 }
 const teamName = (data, id) => esc((data.teamsById[id] || {}).team_name || 'Unknown team');
 
 function renderScorers(data, boards, filter){
-  const pills = ['All', 'QB', 'Striker', 'Mid'];
+  // "Yours" only shows when the signed-in coach has a Zappy on this board.
+  const hasMine = boards.scorers.some(e => isMine(e.id));
+  if (filter === 'Mine' && !hasMine) filter = 'All';
+  if (shown) shown.filter = filter;
+  const pills = ['All', 'QB', 'Striker', 'Mid', ...(hasMine ? ['Mine'] : [])];
+  const label = p => p === 'All' ? 'All' : p === 'Mine' ? 'Yours' : DISPLAY_NAME[p];
   document.getElementById('scorer-pills').innerHTML = pills.map(p =>
-    `<button class="pill ${p === filter ? 'on' : ''}" data-pos="${p}">${p === 'All' ? 'All' : DISPLAY_NAME[p]}</button>`).join('');
+    `<button class="pill ${p === filter ? 'on' : ''}" data-pos="${p}">${label(p)}</button>`).join('');
   document.querySelectorAll('#scorer-pills .pill').forEach(b => b.onclick = () => renderScorers(data, boards, b.dataset.pos));
-  const list = boards.scorers.filter(e => filter === 'All' || e.main === filter).slice(0, 10);
+  // "Yours" lists every one of your scorers, ranked against the whole league.
+  const list = filter === 'Mine'
+    ? boards.scorers.map((e, i) => ({ ...e, rank: i + 1 })).filter(e => isMine(e.id))
+    : boards.scorers.filter(e => filter === 'All' || e.main === filter).slice(0, 10).map((e, i) => ({ ...e, rank: i + 1 }));
   document.getElementById('scorers').innerHTML = list.length
-    ? list.map((e, i) => lbRow(i + 1, e.id, e.name, `${teamName(data, e.teamId)} · ${DISPLAY_NAME[e.main]}`, fmt1(e.volts), `Volts · ${e.games} game${e.games === 1 ? '' : 's'}`)).join('')
+    ? list.map(e => lbRow(e.rank, e.id, e.name, `${teamName(data, e.teamId)} · ${DISPLAY_NAME[e.main]}`, fmt1(e.volts), `Volts · ${e.games} game${e.games === 1 ? '' : 's'}`)).join('')
     : `<div class="lb-empty">No games yet.</div>`;
 }
 
-function renderBoards(data, boards){
-  renderScorers(data, boards, 'All');
+// Line under the season picker saying how many of your Zappies made the
+// boards this season. Hidden when signed out or none of them played.
+function renderMineNote(boards){
+  const el = document.getElementById('mine-note');
+  if (!myZappies.size){ el.style.display = 'none'; return; }
+  const played = new Set([...boards.scorers, ...boards.guardList].map(e => String(e.id)).filter(id => myZappies.has(id)));
+  const n = played.size;
+  const anyScorer = boards.scorers.some(e => isMine(e.id));
+  el.innerHTML = !n
+    ? `None of the Zappies in your wallet are on this season's boards.`
+    : `<b>Highlighted:</b> ${n === 1 ? 'one Zappy' : n + ' Zappies'} from your wallet ${n === 1 ? 'is' : 'are'} on this season's boards.` +
+      (anyScorer ? ` Pick <b>Yours</b> under Top scorers to see where they all rank.` : '');
+  el.style.display = 'block';
+}
+
+function renderBoards(data, boards, filter = 'All'){
+  shown = { data, boards, filter };
+  renderMineNote(boards);
+  renderScorers(data, boards, filter);
 
   const g = boards.guardList.slice(0, 10);
   document.getElementById('guards').innerHTML = g.length
@@ -654,7 +699,75 @@ async function init(){
   }
 }
 
+// Called by the wallet script once the connected wallet's Zappies are
+// known. Re-renders the current season's boards with them highlighted.
+window.setMyZappies = function(ids){
+  myZappies = new Set(ids.map(String));
+  if (shown) renderBoards(shown.data, shown.boards, shown.filter);
+};
+
 init();
+</script>
+<script type="module">
+import { PeraWalletConnect } from "https://esm.sh/@perawallet/connect@1";
+
+// ── Wallet connect — purely additive. Records never needs a wallet; when
+// one is connected, the Zappies it holds get highlighted on the boards.
+// Reading holdings is a public indexer lookup, so this never asks the
+// wallet to sign anything. ──
+const peraWallet = new PeraWalletConnect();
+const INDEXERS = ['https://mainnet-idx.algonode.cloud', 'https://mainnet-idx.4160.nodely.io'];
+
+async function fetchHeldAssetIds(address){
+  for (const base of INDEXERS){
+    try {
+      const ids = [];
+      let next = null;
+      do {
+        const res = await fetch(`${base}/v2/accounts/${address}/assets?limit=1000${next ? `&next=${next}` : ''}`);
+        if (!res.ok) throw new Error(`Indexer returned ${res.status}`);
+        const data = await res.json();
+        for (const a of data.assets ?? []) if ((a.amount ?? 0) > 0) ids.push(String(a['asset-id']));
+        next = data['next-token'] ?? null;
+      } while (next);
+      return ids;
+    } catch (err) {
+      console.error(`Holdings lookup failed on ${base}, trying next:`, err);
+    }
+  }
+  return [];
+}
+
+async function onConnected(address){
+  const btn = document.getElementById('wallet-btn');
+  btn.innerHTML = `<span class="dot"></span> ${address.slice(0,6)}…${address.slice(-4)}`;
+  btn.classList.add('connected');
+  btn.disabled = false;
+  window.setMyZappies(await fetchHeldAssetIds(address));
+}
+
+window.connectWallet = async function(){
+  const btn = document.getElementById('wallet-btn');
+  if (btn.classList.contains('connected')) return;
+  btn.textContent = "Connecting…";
+  btn.disabled = true;
+  try {
+    const accounts = await peraWallet.connect();
+    peraWallet.connector?.on("disconnect", () => location.reload());
+    await onConnected(accounts[0]);
+  } catch (err) {
+    btn.textContent = "Connect Wallet";
+    btn.disabled = false;
+    if (err?.data?.type !== "CONNECT_MODAL_CLOSED") console.error(err);
+  }
+};
+
+peraWallet.reconnectSession().then(accounts => {
+  if (accounts.length){
+    peraWallet.connector?.on("disconnect", () => location.reload());
+    onConnected(accounts[0]);
+  }
+}).catch(() => {});
 </script>
 </body>
 </html>
