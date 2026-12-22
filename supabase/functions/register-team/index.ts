@@ -76,8 +76,7 @@ const HERO_ASSET_IDS: Record<number, string> = {
   3684236824: 'Bat',
   3686974146: 'Bison',
   3817139074: 'Tree',   // custom Hero, placeholder name
-  // GORILLA_ASA_PLACEHOLDER: add the Gorilla Hero's ASA ID here once it's minted, e.g.
-  // 1234567890: 'Gorilla',
+  3820900610: 'Gorilla',
 }
 const COLLAB_ASSET_IDS: Record<number, string> = {
   2647684790: 'ShittyKitties',
